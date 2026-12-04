@@ -10,19 +10,4 @@ export default defineConfig({
       '/api': 'http://127.0.0.1:8787',
     },
   },
-  build: {
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [
-            {
-              name: 'vendor',
-              test: /node_modules/,
-              maxSize: 400 * 1024,
-            },
-          ],
-        },
-      },
-    },
-  },
 })
