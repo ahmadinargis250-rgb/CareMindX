@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #030817;
+  --color-bg2: #071329;
+  --color-blue: #246BFD;
+  --color-cyan: #00E5FF;
+  --color-violet: #8B5CF6;
+  --color-pink: #D946EF;
+  --color-ink: #F8FAFC;
+  --color-mute: #A8B3C7;
+}
+
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: radial-gradient(circle at 70% 0%, #0b1f4d 0%, #030817 55%);
+  color: #F8FAFC;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(0, 229, 255, 0.22);
+  border-radius: 20px;
+  transition: border-color .3s, box-shadow .3s;
+}
+.glass:hover {
+  border-color: rgba(0, 229, 255, 0.7);
+  box-shadow: 0 0 32px rgba(36, 107, 253, 0.4);
+}
+
+.grad {
+  background: linear-gradient(90deg, #246BFD, #8B5CF6, #00E5FF, #246BFD);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: flow 6s linear infinite;
+}
+@keyframes flow { to { background-position: 300% 0; } }
+
+.orb {
+  background: radial-gradient(circle at 35% 30%, #00E5FF, #8B5CF6 55%, #030817 82%);
+  box-shadow: 0 0 80px rgba(139, 92, 246, .6), 0 0 160px rgba(0, 229, 255, .25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
