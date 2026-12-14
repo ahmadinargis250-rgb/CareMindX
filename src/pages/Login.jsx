@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
 import {
   ArrowLeft, ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole,
@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 import Scene from '../components/Scenes.jsx'
 import BrandLogo from '../components/BrandLogo.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
+import { apiRequest } from '../lib/api.js'
 
 const FLOW = {
   '/login': 'login',
@@ -112,14 +114,19 @@ function AuthField({ label, type = 'text', icon: Icon, action, ...props }) {
 }
 
 function AuthPanel({ page }) {
+  const verificationToken = new URLSearchParams(window.location.search).get('token')
   const [showPassword, setShowPassword] = useState(false)
   const [remember, setRemember] = useState(() => localStorage.getItem('cmx_remember') === 'true')
   const [status, setStatus] = useState('idle')
   const [error, setError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+  const [loginRole, setLoginRole] = useState('patient')
   const [form, setForm] = useState({
-    name: '', email: '', password: '', confirmPassword: '', acceptTerms: false, acceptPrivacy: false,
+    fullName: '', phone: '', email: '', password: '', confirmPassword: '',
+    dateOfBirth: '', gender: '', acceptTerms: false, acceptPrivacy: false,
   })
   const navigate = useNavigate()
+  const { login } = useAuth()
 
   const config = {
     login: { heading: <>Sign in to your <span className="grad">account</span></>, sub: 'Welcome back! Access your personalized CareMindX experience.', button: 'Sign In', endpoint: '/api/auth/login' },
@@ -131,67 +138,95 @@ function AuthPanel({ page }) {
 
   const update = (event) => setForm((current) => ({ ...current, [event.target.name]: event.target.value }))
   const passwordStrength = [
-    form.password.length >= 8,
+    form.password.length >= 12,
     /[A-Z]/.test(form.password) && /[a-z]/.test(form.password),
     /\d/.test(form.password),
     /[^A-Za-z0-9]/.test(form.password),
   ].filter(Boolean).length
   const strengthLabels = ['Add a password', 'Weak', 'Fair', 'Good', 'Strong']
 
+  useEffect(() => {
+    if (page !== 'verify' || !verificationToken) return undefined
+    let active = true
+    setStatus('loading')
+    apiRequest(`/api/auth/verify-email?token=${encodeURIComponent(verificationToken)}`, {
+      retryOnUnauthorized: false,
+    }).then((data) => {
+      if (!active) return
+      setSuccessMessage(data.message)
+      setStatus('success')
+    }).catch((requestError) => {
+      if (!active) return
+      setError(requestError.message)
+      setStatus('error')
+    })
+    return () => { active = false }
+  }, [page, verificationToken])
+
   const submit = async (event) => {
     event.preventDefault()
     setStatus('loading')
     setError('')
+    setSuccessMessage('')
     if (page === 'register' && form.password !== form.confirmPassword) {
       setError('Passwords do not match.')
       setStatus('error')
       return
     }
-
     try {
       const body = page === 'register'
         ? {
-          name: form.name,
+          fullName: form.fullName,
+          phone: form.phone,
           email: form.email,
           password: form.password,
           acceptTerms: form.acceptTerms,
           acceptPrivacy: form.acceptPrivacy,
+          dateOfBirth: form.dateOfBirth || undefined,
+          gender: form.gender || undefined,
         }
         : page === 'reset'
-          ? { email: form.email, password: form.password, token: new URLSearchParams(window.location.search).get('token') }
+          ? { password: form.password, token: verificationToken }
           : page === 'login'
-            ? { email: form.email, password: form.password, remember }
+            ? { email: form.email, password: form.password, remember, role: loginRole }
             : { email: form.email }
-      const response = await fetch(config.endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || 'Authentication service is unavailable. Please try again later.')
 
       if (page === 'login') {
+        const signedInUser = await login(body)
         const destinations = {
-          user: '/dashboard',
+          patient: signedInUser.profileComplete ? '/dashboard' : '/patient/onboarding',
           psychologist: '/psychologist/dashboard',
           admin: '/admin/dashboard',
         }
-        const destination = destinations[data.user?.role]
-        if (!data.session || !destination) throw new Error('The server returned an invalid sign-in response.')
+        const destination = destinations[signedInUser.role]
+        if (!destination) throw new Error('The server returned an invalid sign-in response.')
         navigate(destination, { replace: true })
         return
       }
+      const data = await apiRequest(config.endpoint, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        retryOnUnauthorized: false,
+      })
+      setSuccessMessage(data.message || '')
       setStatus('success')
     } catch (requestError) {
-      setError(requestError.message)
+      const authServiceUnavailable = page === 'login' && (
+        requestError instanceof TypeError ||
+        (requestError.message === 'The request could not be completed.' &&
+          [404, 500, 502, 503].includes(requestError.status))
+      )
+      setError(authServiceUnavailable
+        ? 'The login service is unavailable. Please make sure the authentication API is running and configured.'
+        : requestError.message)
       setStatus('error')
     }
   }
 
-  const successMessage = {
-    register: 'If account creation is available, check your email for next steps.',
-    forgot: 'If an account exists for this email, recovery instructions will be sent.',
-    reset: 'Your password has been updated.',
+  const defaultSuccessMessage = {
+    register: 'Account created. You can sign in now.',
+    forgot: 'If an account exists for this email, password-reset instructions will be sent.',
+    reset: 'Password updated. Sign in with your new password.',
     verify: 'If this address needs verification, a link will be sent.',
   }[page]
 
@@ -207,20 +242,69 @@ function AuthPanel({ page }) {
       {status === 'success' ? (
         <div role="status" className="rounded-2xl border border-cyan/25 bg-cyan/5 p-6">
           <CheckCircle2 size={26} className="text-cyan" />
-          <p className="mt-3 text-sm leading-6 text-ink">{successMessage}</p>
+          <p className="mt-3 text-sm leading-6 text-ink">{successMessage || defaultSuccessMessage}</p>
           <Link to="/login" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-cyan">Return to sign in <ArrowRight size={16} /></Link>
         </div>
       ) : (
         <>
+          {page === 'verify' && verificationToken ? (
+            status === 'loading'
+              ? <p role="status" className="text-sm text-mute">Verifying your email…</p>
+              : <div role="alert" className="rounded-xl border border-pink/30 bg-pink/10 px-4 py-3 text-sm text-pink-100">
+                {error || 'Verification could not be completed.'}
+                <Link to="/verify-email" className="ml-1 font-semibold underline">Request a new link</Link>
+              </div>
+          ) : (
           <form onSubmit={submit} className="space-y-5">
-            {page === 'register' && <AuthField required label="Full name" name="name" autoComplete="name" value={form.name} onChange={update} placeholder="Your full name" icon={UserRound} />}
-            <AuthField required label="Your Email" name="email" type="email" autoComplete="email" value={form.email} onChange={update} placeholder="Enter your email address" icon={Mail} />
+            {page === 'login' && (
+              <fieldset>
+                <legend className="mb-2 text-sm font-medium text-[#D8E1F2]">Sign in as</legend>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    ['patient', 'Patient'],
+                    ['psychologist', 'Psychologist'],
+                    ['admin', 'Admin'],
+                  ].map(([role, label]) => (
+                    <button
+                      key={role}
+                      type="button"
+                      aria-pressed={loginRole === role}
+                      onClick={() => {
+                        setLoginRole(role)
+                        setError('')
+                      }}
+                      className={`rounded-xl border px-2 py-3 text-xs font-semibold transition sm:px-3 ${loginRole === role ? 'border-cyan/40 bg-cyan/10 text-cyan' : 'border-white/10 bg-white/[.03] text-mute hover:border-white/20 hover:text-ink'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {page === 'register' && (
+              <>
+                <AuthField required label="Full name" name="fullName" autoComplete="name" value={form.fullName} onChange={update} placeholder="Your full name" icon={UserRound} />
+                <AuthField required label="Phone number" name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={update} placeholder="+1 555 555 0123" />
+                <AuthField label="Date of birth (optional)" name="dateOfBirth" type="date" autoComplete="bday" value={form.dateOfBirth} onChange={update} />
+                <label className="block text-sm font-medium text-[#D8E1F2]">Gender (optional)
+                  <select name="gender" value={form.gender} onChange={update} className="mt-2 w-full rounded-xl border border-white/10 bg-[#071329]/80 px-4 py-3.5 text-sm text-ink outline-none focus:border-cyan/60">
+                    <option value="">Prefer not to say</option>
+                    <option value="female">Female</option><option value="male">Male</option>
+                    <option value="non-binary">Non-binary</option><option value="other">Other</option>
+                    <option value="prefer-not-to-say">Prefer not to say</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {!(page === 'verify' && verificationToken) && page !== 'reset' && (
+              <AuthField required label="Your Email" name="email" type="email" autoComplete="email" value={form.email} onChange={update} placeholder="Enter your email address" icon={Mail} />
+            )}
             {(page === 'login' || page === 'register' || page === 'reset') && (
               <>
-                <AuthField required label="Password" name="password" type={showPassword ? 'text' : 'password'} autoComplete={page === 'login' ? 'current-password' : 'new-password'} value={form.password} onChange={update} placeholder={page === 'login' ? 'Enter your password' : 'At least 8 characters'} minLength={8} icon={LockKeyhole}
+                <AuthField required label="Password" name="password" type={showPassword ? 'text' : 'password'} autoComplete={page === 'login' ? 'current-password' : 'new-password'} value={form.password} onChange={update} placeholder={page === 'login' ? 'Enter your password' : 'At least 12 characters'} minLength={page === 'login' ? 1 : 12} icon={LockKeyhole}
                   aria-describedby="password-hint"
                   action={<button type="button" onClick={() => setShowPassword((value) => !value)} className="text-mute hover:text-cyan" aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>} />
-                {page !== 'login' && <p id="password-hint" className="-mt-3 text-xs text-mute">Use at least 8 characters.</p>}
+                {page !== 'login' && <p id="password-hint" className="-mt-3 text-xs text-mute">Use at least 12 characters.</p>}
                 {page === 'register' && (
                   <div className="-mt-2">
                     <div className="flex items-center justify-between text-[11px] text-mute">
@@ -234,7 +318,7 @@ function AuthPanel({ page }) {
                     </div>
                   </div>
                 )}
-                {(page === 'reset' || page === 'register') && <AuthField required label="Confirm password" name="confirmPassword" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={form.confirmPassword} onChange={update} placeholder="Enter your password again" minLength={8} icon={KeyRound} />}
+                {(page === 'reset' || page === 'register') && <AuthField required label="Confirm password" name="confirmPassword" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={form.confirmPassword} onChange={update} placeholder="Enter your password again" minLength={12} icon={KeyRound} />}
               </>
             )}
             {page === 'register' && (
@@ -258,11 +342,17 @@ function AuthPanel({ page }) {
                 <Link to="/forgot-password" className="font-medium text-cyan hover:text-white">Forgot password?</Link>
               </div>
             )}
-            {status === 'error' && <div role="alert" className="flex items-start gap-2 rounded-xl border border-pink/30 bg-pink/10 px-4 py-3 text-xs text-pink-100"><AlertCircle size={16} className="mt-0.5 shrink-0" />{error}</div>}
+            {status === 'error' && (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-pink/30 bg-pink/10 px-4 py-3 text-xs text-pink-100">
+                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                <span>{error}{error.includes('Verify your email') && <Link to="/verify-email" className="ml-1 underline">Resend verification</Link>}</span>
+              </div>
+            )}
             <button type="submit" disabled={status === 'loading'} className="auth-submit flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue via-[#4B5AF4] to-violet py-3.5 font-semibold text-white shadow-[0_0_26px_rgba(36,107,253,.24)] transition hover:brightness-110 disabled:opacity-60">
               {status === 'loading' ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />Please wait…</> : <>{config.button}<ArrowRight size={17} /></>}
             </button>
           </form>
+          )}
 
           {page === 'login' && (
             <>
@@ -293,9 +383,19 @@ function AuthPanel({ page }) {
 }
 
 export default function Login() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const { user, status } = useAuth()
   const page = FLOW[pathname] || 'login'
   const active = page === 'reset' || page === 'verify' ? '/login' : pathname
+  const authenticatedDestination = {
+    patient: '/dashboard',
+    psychologist: '/psychologist/dashboard',
+    admin: '/admin/dashboard',
+  }[user?.role]
+
+  if (status === 'authenticated' && authenticatedDestination) {
+    return <Navigate to={authenticatedDestination} replace />
+  }
 
   return (
     <main className="auth-shell relative flex min-h-screen items-center justify-center overflow-hidden bg-[#020817] px-3 py-4 text-ink sm:px-6 sm:py-7">
@@ -319,7 +419,7 @@ export default function Login() {
           <WelcomeArtwork page={page} />
         </div>
         <div className="min-h-0 overflow-y-auto border-t border-white/10 bg-[#071329]/65 lg:border-l lg:border-t-0">
-          <AuthPanel key={pathname} page={page} />
+          <AuthPanel key={`${pathname}${search}`} page={page} />
         </div>
       </div>
     </main>

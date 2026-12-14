@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import BrandLogo from './BrandLogo.jsx'
+import ThemeToggle from './ThemeToggle.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
 
 const links = [
   ['Home', '/'],
@@ -14,8 +16,27 @@ const links = [
 
 export default function Navbar() {
   const [open, setOpen] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
   const { pathname, hash } = useLocation()
+  const navigate = useNavigate()
+  const { user, logout } = useAuth()
   const current = pathname === '/' ? pathname + hash : pathname
+  const dashboardPath = {
+    patient: '/dashboard',
+    psychologist: '/psychologist/dashboard',
+    admin: '/admin/dashboard',
+  }[user?.role]
+
+  const handleLogout = async () => {
+    setLogoutError('')
+    try {
+      await logout()
+      setOpen(false)
+      navigate('/login', { replace: true })
+    } catch (error) {
+      setLogoutError(error.message)
+    }
+  }
 
   const Item = ({ name, to, className }) =>
     to.startsWith('#') ? (
@@ -50,15 +71,28 @@ export default function Navbar() {
         </ul>
 
         <div className="hidden items-center gap-3 lg:flex">
-          <Link to="/login" className="text-sm text-mute hover:text-ink">Login</Link>
-          <Link to="/register" className="rounded-full bg-gradient-to-r from-blue to-violet px-5 py-2 text-sm font-semibold shadow-[0_0_20px_rgba(36,107,253,.6)] transition hover:scale-105">
-            Get Started
-          </Link>
+          <ThemeToggle />
+          {user ? (
+            <>
+              <Link to={dashboardPath} className="text-sm text-mute hover:text-ink">Dashboard</Link>
+              <button type="button" onClick={handleLogout} className="text-sm text-mute hover:text-ink">Sign out</button>
+            </>
+          ) : (
+            <>
+              <Link to="/login" className="text-sm text-mute hover:text-ink">Login</Link>
+              <Link to="/register" className="rounded-full bg-gradient-to-r from-blue to-violet px-5 py-2 text-sm font-semibold shadow-[0_0_20px_rgba(36,107,253,.6)] transition hover:scale-105">
+                Get Started
+              </Link>
+            </>
+          )}
         </div>
 
-        <button className="lg:hidden" aria-label="Menu" aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(!open)}>
-          {open ? <X /> : <Menu />}
-        </button>
+        <div className="flex items-center gap-2 lg:hidden">
+          <ThemeToggle />
+          <button className="p-2" aria-label="Menu" aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(!open)}>
+            {open ? <X /> : <Menu />}
+          </button>
+        </div>
       </nav>
 
       {open && (
@@ -71,11 +105,22 @@ export default function Navbar() {
               className={current === to ? 'text-cyan' : 'text-mute hover:text-cyan'}
             />
           ))}
-          <Link to="/register" onClick={() => setOpen(false)} className="rounded-full bg-gradient-to-r from-blue to-violet py-2 text-center font-semibold">
-            Get Started
-          </Link>
+          {user ? (
+            <>
+              <Link to={dashboardPath} onClick={() => setOpen(false)} className="text-mute hover:text-cyan">Dashboard</Link>
+              <button type="button" onClick={handleLogout} className="py-2 text-left text-mute hover:text-cyan">Sign out</button>
+            </>
+          ) : (
+            <>
+              <Link to="/login" onClick={() => setOpen(false)} className="text-mute hover:text-cyan">Login</Link>
+              <Link to="/register" onClick={() => setOpen(false)} className="rounded-full bg-gradient-to-r from-blue to-violet py-2 text-center font-semibold">
+                Get Started
+              </Link>
+            </>
+          )}
         </div>
       )}
+      {logoutError && <p role="alert" className="mx-auto mt-2 max-w-6xl rounded-lg bg-pink/10 px-4 py-2 text-xs text-pink-100">{logoutError}</p>}
     </header>
   )
 }

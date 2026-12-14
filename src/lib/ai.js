@@ -18,6 +18,7 @@ export const KEYS = {
   convs: 'cmx_convs',
   prefs: 'cmx_prefs',
   moods: 'cmx_moods',
+  greetingSeen: 'cmx_assistant_greeting_seen',
 }
 
 export const uid = () =>
@@ -49,49 +50,4 @@ export function removeKey(key) {
   }
 }
 
-// Asks the real backend if it is reachable. Returns 'online' | 'not-configured' | 'offline'
-export async function checkHealth() {
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 4000)
-  try {
-    const res = await fetch('/api/ai/health', { signal: ctrl.signal })
-    if (!res.ok) return 'offline'
-    const data = await res.json()
-    return data.aiConfigured ? 'online' : 'not-configured'
-  } catch {
-    return 'offline'
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-// Sends the conversation to the server and streams the reply back piece by piece
-export async function streamChat({ messages, goals, onMeta, onToken, signal }) {
-  const res = await fetch('/api/ai/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, goals }),
-    signal,
-  })
-
-  if (!res.ok) {
-    let message = 'CareMindX AI is unavailable right now. Please try again.'
-    try {
-      const data = await res.json()
-      if (data?.error) message = data.error
-    } catch {
-      /* keep default */
-    }
-    throw new Error(message)
-  }
-
-  onMeta?.({ crisis: res.headers.get('X-CareMindX-Crisis') === '1' })
-
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    onToken(decoder.decode(value, { stream: true }))
-  }
-}
+export { checkHealth, streamChat } from '../services/aiService.js'

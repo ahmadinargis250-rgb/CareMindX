@@ -11,24 +11,50 @@
   --color-mute: #A8B3C7;
 }
 
+:root {
+  color-scheme: dark;
+  --surface-border: rgba(0, 229, 255, 0.22);
+  --surface-background: rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-bg: #f5f8ff;
+  --color-bg2: #e8effb;
+  --color-ink: #172554;
+  --color-mute: #52627c;
+  --surface-border: rgba(37, 76, 142, 0.2);
+  --surface-background: rgba(255, 255, 255, 0.8);
+}
+
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
-  background: radial-gradient(circle at 70% 0%, #0b1f4d 0%, #030817 55%);
-  color: #F8FAFC;
+  background: radial-gradient(circle at 70% 0%, var(--color-bg2) 0%, var(--color-bg) 65%);
+  color: var(--color-ink);
   font-family: 'Segoe UI', system-ui, sans-serif;
+  transition: background-color .25s, color .25s;
 }
 
 .glass {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-background);
   backdrop-filter: blur(14px);
-  border: 1px solid rgba(0, 229, 255, 0.22);
+  border: 1px solid var(--surface-border);
   border-radius: 20px;
   transition: border-color .3s, box-shadow .3s;
 }
 .glass:hover {
-  border-color: rgba(0, 229, 255, 0.7);
+  border-color: var(--color-blue);
   box-shadow: 0 0 32px rgba(36, 107, 253, 0.4);
+}
+
+:root[data-theme='light'] [class~='bg-white/5'],
+:root[data-theme='light'] [class~='bg-white/10'] {
+  background-color: rgba(23, 37, 84, 0.045);
+}
+
+:root[data-theme='light'] [class~='border-white/10'] {
+  border-color: rgba(37, 76, 142, 0.16);
 }
 
 .grad {
